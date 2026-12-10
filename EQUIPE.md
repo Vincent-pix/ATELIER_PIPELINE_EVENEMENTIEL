@@ -1,15 +1,15 @@
 # 👥 Équipe
 
-**Nom de l'équipe** : <nom de l'équipe>
+**Nom de l'équipe** : <Isep dev>
 
 **Dépôt** : https://github.com/<owner>/<repo>
 
 | Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
-| @LOGIN_API | API | <nom prénom> |
-| @LOGIN_WORKER | Worker | <nom prénom> |
-| @LOGIN_INFRA | Plateforme | <nom prénom> |
-| @LOGIN_OPS | CI & Ops | <nom prénom> |
+| @diyamaisuria | API | <Maisuria Diya> |
+| @nina0606-0 | Worker | <Niri Nouha> |
+| @erahmehdi | Plateforme | <Erahouten Mehdi> |
+| @vincent-pix | CI & Ops | <Brochard Vincent> |
 
 <!--
 Règles :
