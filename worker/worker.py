@@ -26,6 +26,18 @@ log = logging.getLogger("worker")
 
 # TODO(worker): déclarer les métriques du contrat : Counters `jobs_processed_total`
 #   et `jobs_failed_total`, Histogram `job_processing_seconds`.
+JOBS_PROCESSED = Counter(
+    "jobs_processed_total",
+    "Nombre de jobs traités avec succès",
+)
+JOBS_FAILED = Counter(
+    "jobs_failed_total",
+    "Nombre de jobs en échec",
+)
+PROCESSING_SECONDS = Histogram(
+    "job_processing_seconds",
+    "Durée de traitement des jobs en secondes",
+)
 
 
 class PermanentError(Exception):
@@ -66,31 +78,116 @@ def aws(service, kind="client"):
 
 def compute_stats(data):
     """Calcule les statistiques du contrat pour le contenu `data` (bytes)."""
-    # TODO(worker): renvoyer {"lines", "words", "bytes", "sha256"} :
-    #   lines = nombre de lignes (str.splitlines), words = nombre de mots (str.split),
-    #   bytes = taille en octets, sha256 = empreinte hexadécimale (hashlib).
-    #   Décoder en UTF-8 avec errors="replace" pour ne jamais planter sur un binaire.
-    return {}
+    text = data.decode("utf-8", errors="replace")
+
+    return {
+        "lines": len(text.splitlines()),
+        "words": len(text.split()),
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
 
 
 def process(body, s3, table):
-    """Traite un message SQS. Lève PermanentError si le job ne pourra jamais réussir."""
-    # TODO(worker): décoder le JSON du message (contrat), lire l'objet S3 (bucket, key),
-    #   calculer compute_stats et écrire l'item complet status=DONE (+ filename, processed_at).
-    #   Fichier absent (NoSuchKey) => lever PermanentError. JSON invalide => laisser l'exception
-    #   remonter : le message sera retenté puis partira en DLQ (maxReceiveCount=3).
-    raise NotImplementedError("TODO(worker): process()")
+    """Traite un message SQS et enregistre le résultat dans DynamoDB."""
+    payload = json.loads(body)
 
+    job_id = payload["job_id"]
+    bucket = payload["bucket"]
+    key = payload["key"]
+    filename = payload.get("filename", os.path.basename(key))
+
+    try:
+        response = s3.get_object(Bucket=bucket, Key=key)
+        data = response["Body"].read()
+    except Exception as exc:
+        error_code = getattr(exc, "response", {}).get(
+            "Error", {}
+        ).get("Code")
+
+        if error_code in ("NoSuchKey", "404", "NotFound"):
+            raise PermanentError(f"Fichier S3 introuvable : {key}") from exc
+
+        raise
+
+    stats = compute_stats(data)
+
+    table.update_item(
+        Key={"job_id": job_id},
+        UpdateExpression=(
+            "SET #status = :status, filename = :filename, "
+            "processed_at = :processed_at, #lines = :lines, "
+            "words = :words, #bytes = :bytes, sha256 = :sha256"
+        ),
+        ExpressionAttributeNames={
+            "#status": "status",
+            "#bytes": "bytes",
+            "#lines": "lines",
+        },
+        ExpressionAttributeValues={
+            ":status": "DONE",
+            ":filename": filename,
+            ":processed_at": datetime.now(UTC).isoformat(),
+            ":lines": stats["lines"],
+            ":words": stats["words"],
+            ":bytes": stats["bytes"],
+            ":sha256": stats["sha256"],
+        },
+    )
 
 def handle(message, sqs, queue_url, s3, table):
-    """Traite un message et décide de son sort : supprimé, FAILED, ou retenté (→ DLQ)."""
+    """Traite un message et décide de son sort."""
     receipt = message["ReceiptHandle"]
-    # TODO(worker): appeler process() en mesurant sa durée (PROCESSING_SECONDS) puis :
-    #   - succès          => delete_message + JOBS_PROCESSED ;
-    #   - PermanentError  => item status=FAILED avec "error", delete_message, JOBS_FAILED ;
-    #   - autre exception => change_message_visibility(VisibilityTimeout=0) pour un retry
-    #                        immédiat (la redrive policy l'enverra en DLQ), JOBS_FAILED.
-    #   Le worker ne doit JAMAIS planter à cause d'un message.
+    start = time.perf_counter()
+
+    try:
+        process(message["Body"], s3, table)
+
+        sqs.delete_message(
+            QueueUrl=queue_url,
+            ReceiptHandle=receipt,
+        )
+        JOBS_PROCESSED.inc()
+
+    except PermanentError as exc:
+        try:
+            payload = json.loads(message["Body"])
+            table.update_item(
+                Key={"job_id": payload["job_id"]},
+                UpdateExpression="SET #status = :status, #error = :error",
+                ExpressionAttributeNames={
+                    "#status": "status",
+                    "#error": "error",
+                },
+                ExpressionAttributeValues={
+                    ":status": "FAILED",
+                    ":error": str(exc),
+                },
+            )
+        except Exception:
+            log.exception("Impossible d'enregistrer l'échec définitif")
+
+        sqs.delete_message(
+            QueueUrl=queue_url,
+            ReceiptHandle=receipt,
+        )
+        JOBS_FAILED.inc()
+
+    except Exception:
+        log.exception("Erreur pendant le traitement : message à retenter")
+        try:
+            sqs.change_message_visibility(
+                QueueUrl=queue_url,
+                ReceiptHandle=receipt,
+                VisibilityTimeout=0,
+            )
+        except Exception:
+            log.exception("Impossible de rendre le message immédiatement visible")
+
+        JOBS_FAILED.inc()
+
+    finally:
+        PROCESSING_SECONDS.observe(time.perf_counter() - start)
 
 
 def get_queue_url(sqs):
@@ -113,10 +210,19 @@ def main():
     queue_url = get_queue_url(sqs)
     log.info("en écoute sur %s, métriques sur :%d", queue_url, METRICS_PORT)
     while running:
-        # TODO(worker): long polling SQS (receive_message, WaitTimeSeconds=10,
-        #   MaxNumberOfMessages=5) puis handle() pour chaque message reçu.
-        time.sleep(1)
-    log.info("arrêt propre")
+        try:
+            response = sqs.receive_message(
+                QueueUrl=queue_url,
+                MaxNumberOfMessages=5,
+                WaitTimeSeconds=10,
+            )
+
+            for message in response.get("Messages", []):
+                handle(message, sqs, queue_url, s3, table)
+
+        except Exception:
+            log.exception("Erreur pendant la récupération des messages SQS")
+            time.sleep(2)
 
 
 if __name__ == "__main__":
