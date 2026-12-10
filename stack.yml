@@ -8,6 +8,7 @@ x-aws-env: &aws-env
   BUCKET_NAME: uploads
   QUEUE_NAME: jobs
   TABLE_NAME: results
+  HOME: /tmp                       # gunicorn écrit dans $HOME (read_only)
   # Pas d'AWS_ACCESS_KEY_ID ici : les identifiants arrivent par Docker secrets
 
 services:
