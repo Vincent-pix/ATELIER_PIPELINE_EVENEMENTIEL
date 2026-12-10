@@ -11,9 +11,14 @@ x-aws-env: &aws-env
   QUEUE_NAME: jobs
   TABLE_NAME: results
 
-# TODO(infra): durcir api et worker avec cette ancre (à fusionner avec `<<: *hardening`) :
-#   user "10001", cap_drop [ALL], read_only true + tmpfs /tmp, security_opt no-new-privileges:true
-x-hardening: &hardening {}
+# Durcissement api/worker (fusionné avec `<<: *hardening`)
+x-hardening: &hardening
+  user: "10001"
+  cap_drop: [ALL]
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt:
+    - no-new-privileges:true
 
 services:
   floci:
