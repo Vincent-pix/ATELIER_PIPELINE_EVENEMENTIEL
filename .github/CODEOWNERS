@@ -6,7 +6,7 @@
 /api/                    @diyamaisuria
 
 # Rôle 2 — Worker
-/worker/                 @LOGIN_WORKER
+/worker/                 @nina0606-0
 
 # Rôle 3 — Plateforme
 /infra/                  @erahmehdi-ui
@@ -18,6 +18,6 @@
 /observability/          @Vincent-pix
 
 # Fichiers communs : toute l'équipe
-/docs/     @diyamaisuria @LOGIN_WORKER @erahmehdi-ui @Vincent-pix
-/tests/    @diyamaisuria @LOGIN_WORKER @erahmehdi-ui @Vincent-pix
-/RENDU.md  @diyamaisuria @LOGIN_WORKER @erahmehdi-ui @Vincent-pix
+/docs/     @diyamaisuria @nina0606-0 @erahmehdi-ui @Vincent-pix
+/tests/    @diyamaisuria @nina0606-0 @erahmehdi-ui @Vincent-pix
+/RENDU.md  @diyamaisuria @nina0606-0 @erahmehdi-ui @Vincent-pix
