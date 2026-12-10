@@ -6,10 +6,10 @@
 
 | Login GitHub | Rôle(s) | Prénom Nom |
 |---|---|---|
-| @diyamaisuria | API | <Maisuria Diya> |
-| @nina0606-0 | Worker | <Niri Nouha> |
-| @erahmehdi | Plateforme | <Erahouten Mehdi> |
-| @vincent-pix | CI & Ops | <Brochard Vincent> |
+| @diyamaisuria | API | Maisuria Diya |
+| @nina0606-0 | Worker | Niri Nouha |
+| @erahmehdi | Plateforme | Erahouten Mehdi |
+| @vincent-pix | CI & Ops | Brochard Vincent|
 
 <!--
 Règles :
