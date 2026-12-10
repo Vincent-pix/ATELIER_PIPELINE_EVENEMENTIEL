@@ -9,15 +9,15 @@
 /worker/                 @LOGIN_WORKER
 
 # Rôle 3 — Plateforme
-/infra/                  @LOGIN_INFRA
-/compose.yml             @LOGIN_INFRA
-/stack.yml               @LOGIN_INFRA
+/infra/                  @erahmehdi-ui
+/compose.yml             @erahmehdi-ui
+/stack.yml               @erahmehdi-ui
 
 # Rôle 4 — CI & Ops
 /.github/workflows/      @Vincent-pix
 /observability/          @Vincent-pix
 
 # Fichiers communs : toute l'équipe
-/docs/                   @LOGIN_API @LOGIN_WORKER @LOGIN_INFRA @Vincent-pix
-/tests/                  @LOGIN_API @LOGIN_WORKER @LOGIN_INFRA @Vincent-pix
-/RENDU.md                @LOGIN_API @LOGIN_WORKER @LOGIN_INFRA @Vincent-pix
+/docs/     @LOGIN_API @LOGIN_WORKER @erahmehdi-ui @Vincent-pix
+/tests/    @LOGIN_API @LOGIN_WORKER @erahmehdi-ui @Vincent-pix
+/RENDU.md  @LOGIN_API @LOGIN_WORKER @erahmehdi-ui @Vincent-pix
