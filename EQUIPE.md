@@ -8,7 +8,7 @@
 |---|---|---|
 | @diyamaisuria | API | Maisuria Diya |
 | @nina0606-0 | Worker | Niri Nouha |
-| @erahmehdi | Plateforme | Erahouten Mehdi |
+| @erahmehdi-ui | Plateforme | Erahouten Mehdi |
 | @vincent-pix | CI & Ops | Brochard Vincent|
 
 <!--
