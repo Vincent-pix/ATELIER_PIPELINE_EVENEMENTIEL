@@ -1,6 +1,6 @@
 # 👥 Équipe
 
-**Nom de l'équipe** : <Isep dev>
+**Nom de l'équipe** : Isep dev
 
 **Dépôt** : https://github.com/<owner>/<repo>
 
