@@ -8,23 +8,23 @@
 
 ---
 
-## 1. Rôle API — @…
+## 1. Rôle API — @diyamaisuria
 
-**Q1.** Pourquoi `POST /upload` renvoie-t-il `202 Accepted` et pas `200 OK` ? Que doit faire le client ensuite ?
+**Q1.** Pourquoi POST /upload renvoie-t-il 202 Accepted et pas 200 OK ? Que doit faire le client ensuite ?
 
-> …
+> 202 confirme que le dépôt a été accepté et mis en file, mais que son traitement asynchrone n'est pas terminé. La réponse fournit un job_id ; le client appelle GET /status/<job_id> à intervalles raisonnables jusqu'à DONE ou FAILED. 200 conviendrait à une opération déjà terminée.
 
-**Q2.** Dans quel ordre l'API écrit-elle dans S3, DynamoDB et SQS ? Que se passerait-il si on envoyait le message SQS **avant** d'écrire `PENDING` ?
+**Q2.** Dans quel ordre l'API écrit-elle dans S3, DynamoDB et SQS ? Que se passerait-il si elle envoyait le message SQS avant d'écrire PENDING ?
 
-> …
+> L'API écrit d'abord l'objet dans S3, crée ensuite l'entrée DynamoDB en PENDING, puis publie le message dans SQS. Si SQS partait avant l'écriture PENDING, un worker pourrait terminer et écrire DONE avant que l'API n'écrive PENDING : cette dernière écriture pourrait alors écraser l'état final.
 
-**Q3.** Comment l'API obtient-elle ses identifiants AWS en compose, puis en Swarm ? Pourquoi garder un « repli » sur les variables d'environnement ?
+**Q3.** Comment l'API obtient-elle ses identifiants AWS en Compose, puis en Swarm ? Pourquoi garder un repli sur les variables d'environnement ?
 
-> …
+> En Compose, l'API reçoit AWS_ACCESS_KEY_ID et AWS_SECRET_ACCESS_KEY dans son environnement (identifiants locaux factices pour Floci). En Swarm, les secrets Docker sont montés en fichiers sous /run/secrets/aws_access_key_id et /run/secrets/aws_secret_access_key, que read_secret() lit en priorité. Le repli vers l'environnement permet de garder le lancement local et les tests simples lorsqu'aucun fichier secret n'est monté.
 
-**Q4.** Comparez `docker history` de votre image avant / après le multi-stage. Qu'est-ce qui a disparu de l'image finale, et pourquoi la taille ne baisse-t-elle pas autant qu'espéré ?
+**Q4.** Comparez docker history avant/après le multi-stage. Qu'est-ce qui a disparu de l'image finale, et pourquoi la taille ne baisse-t-elle pas autant qu'espéré ?
 
-> …
+> Avant, pip install -r requirements.txt s'exécutait dans l'unique image runtime. Après, l'installation est confinée au stage builder ; l'image finale ne copie que /opt/venv et app.py, donc les éléments de construction et leurs couches ne sont pas livrés. La baisse reste limitée car l'image finale conserve Python, sa base système et toutes les dépendances nécessaires à l'exécution dans le venv.
 
 ## 2. Rôle Worker — @…
 
