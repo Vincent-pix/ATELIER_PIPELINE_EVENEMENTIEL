@@ -11,6 +11,31 @@ x-aws-env: &aws-env
   HOME: /tmp                       # gunicorn écrit dans $HOME (read_only)
   # Pas d'AWS_ACCESS_KEY_ID ici : les identifiants arrivent par Docker secrets
 
+# Durcissement + déploiement communs à api et worker
+x-hardening: &hardening
+  secrets: [aws_access_key_id, aws_secret_access_key]
+  user: "10001"
+  cap_drop: [ALL]
+  read_only: true
+  volumes:
+    - type: tmpfs
+      target: /tmp
+  deploy:
+    replicas: 2
+    update_config:
+      parallelism: 1
+      delay: 10s
+      failure_action: rollback
+      order: start-first
+      monitor: 30s
+    rollback_config:
+      parallelism: 1
+      delay: 10s
+      order: start-first
+    restart_policy:
+      condition: on-failure
+      delay: 5s
+
 services:
   floci:
     image: floci/floci:2.6.0
@@ -39,61 +64,19 @@ services:
         max_attempts: 20
 
   api:
+    <<: *hardening
     image: ${REGISTRY:-localhost:5000}/pipeline-api:${TAG:-1.0.0}
     environment: *aws-env
     ports:
       - "8000:8000"
     networks: [front, back]
-    secrets: [aws_access_key_id, aws_secret_access_key]
-    user: "10001"
-    cap_drop: [ALL]
-    read_only: true
-    volumes:
-      - type: tmpfs
-        target: /tmp
-    deploy:
-      replicas: 2
-      update_config:
-        parallelism: 1
-        delay: 10s
-        failure_action: rollback
-        order: start-first
-        monitor: 30s
-      rollback_config:
-        parallelism: 1
-        delay: 10s
-        order: start-first
-      restart_policy:
-        condition: on-failure
-        delay: 5s
 
   worker:
+    <<: *hardening
     image: ${REGISTRY:-localhost:5000}/pipeline-worker:${TAG:-1.0.0}
     environment: *aws-env
     networks: [back]
     stop_grace_period: 15s
-    secrets: [aws_access_key_id, aws_secret_access_key]
-    user: "10001"
-    cap_drop: [ALL]
-    read_only: true
-    volumes:
-      - type: tmpfs
-        target: /tmp
-    deploy:
-      replicas: 2
-      update_config:
-        parallelism: 1
-        delay: 10s
-        failure_action: rollback
-        order: start-first
-        monitor: 30s
-      rollback_config:
-        parallelism: 1
-        delay: 10s
-        order: start-first
-      restart_policy:
-        condition: on-failure
-        delay: 5s
 
   prometheus:
     image: prom/prometheus:v3.16.0
