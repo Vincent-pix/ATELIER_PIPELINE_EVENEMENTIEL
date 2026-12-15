@@ -84,7 +84,8 @@
 
 **E1.** Décrivez le rolling update de l'API (version affichée par `/healthz` avant/après) et le rollback sur l'image cassée : commandes, durée, y a-t-il eu une coupure ?
 
-> …
+> Dans le Codespace Swarm, l’API a été mise à jour avec docker service update --image localhost:5000/pipeline-api:1.1.0 pipeline_api. Les deux tâches API ont convergé sur 1.1.0 et curl -fsS http://localhost:8000/healthz a ensuite répondu 200 avec status ok et version 1.1.0.
+> Pour le rollback, docker service update --args false pipeline_api a provoqué le rollback automatique après l’échec des nouvelles tâches. Le service a convergé, l’API est restée en 1.1.0 et la stack affichait API 2/2 et Worker 2/2 ; le test E2E a réussi. La sonde continue pendant la mise à jour n’ayant pas été conservée, on ne peut pas conclure sur l’absence de toute coupure ni donner une durée mesurée.
 
 **E2.** Quelle modification du contrat (`docs/CONTRAT.md`) avez-vous dû négocier entre rôles ? Lien vers l'issue ou la PR.
 
