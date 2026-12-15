@@ -516,7 +516,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (instance) (rate(jobs_processed_total{job=\"worker\",instance=~\"${worker_instance:regex}\"}[5m]))",
+          "expr": "sum by (instance) (rate(jobs_processed_total{job=\"worker\",instance=\"${worker_instance:raw}\"}[5m]))",
           "instant": false,
           "legendFormat": "Réussis",
           "range": true,
@@ -527,7 +527,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (instance) (rate(jobs_failed_total{job=\"worker\",instance=~\"${worker_instance:regex}\"}[5m]))",
+          "expr": "sum by (instance) (rate(jobs_failed_total{job=\"worker\",instance=\"${worker_instance:raw}\"}[5m]))",
           "instant": false,
           "legendFormat": "Échoués",
           "range": true,
