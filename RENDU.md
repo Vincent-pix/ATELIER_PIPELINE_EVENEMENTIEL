@@ -66,19 +66,20 @@
 
 **Q1.** Pourquoi scanner l'image **avant** de la pousser sur GHCR, et pas après ?
 
-> …
+> Le scan Trivy permet de détecter les vulnérabilités présentes dans les images Docker avant leur publication. Si une vulnérabilité critique corrigible est détectée, le pipeline échoue grâce au paramètre exit-code: 1. Cela évite de publier une image vulnérable sur GHCR et réduit les risques lors du déploiement.
 
 **Q2.** Pourquoi la protection de `main` exige-t-elle le job `ci-ok` plutôt que directement `e2e` ? (Indice : que vaut un job *sauté* pour GitHub ?)
 
-> …
+> GitHub peut considérer un job sauté (skipped) comme réussi pour la protection de branche. Le job ci-ok centralise les résultats des étapes obligatoires du pipeline et vérifie leur réussite effective. Cela empêche de merger une PR lorsque des vérifications essentielles ont échoué ou n'ont pas été exécutées.
 
 **Q3.** Pourquoi Prometheus utilise-t-il `tasks.api` en Swarm et pas `api` ?
 
-> …
+> Le nom DNS api peut renvoyer vers une adresse IP virtuelle qui répartit les requêtes entre les replicas. tasks.api permet à Prometheus de découvrir directement les adresses IP de chaque replica et de collecter leurs métriques individuellement. Nous avons vérifié que les deux instances API et les deux instances Worker étaient à l'état UP.
 
 **Q4.** Collez une capture (ou la requête PromQL) du panel Grafana le plus utile pendant `./scripts/load.sh`, et expliquez ce qu'il montre.
 
-> …
+> ![Test de charge Grafana sous Swarm](docs/images/grafana-swarm.png)
+Le test ./scripts/load.sh 200 8 a généré 200 uploads en parallèle par groupes de 8, tous acceptés avec un code HTTP 202. Les panels individuels des Workers montrent une répartition équilibrée de la charge, avec environ 0,33 opération par seconde chacun. Aucun échec de traitement n'a été observé pendant le test, et le temps de traitement p95 était d'environ 210 ms en fin de capture.
 
 ## 5. Questions d'équipe
 
