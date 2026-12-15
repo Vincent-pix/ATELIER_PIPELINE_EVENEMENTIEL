@@ -8,10 +8,7 @@ Il a été élaboré collectivement en séquence 0 et validé par les quatre rô
 
 ## Validations de l'équipe
 
-- [x] API — validé
-- [x] Worker — validé
-- [x] Plateforme — validé
-- [x] CI & Ops — validé
+> Validé par : API ☑ · Worker ☑ · Plateforme ☑ · CI & Ops ☑
 
 ---
 

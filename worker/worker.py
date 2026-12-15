@@ -21,11 +21,24 @@ TABLE_NAME = os.environ.get("TABLE_NAME", "results")
 METRICS_PORT = int(os.environ.get("METRICS_PORT", "9100"))
 SECRETS_DIR = os.environ.get("SECRETS_DIR", "/run/secrets")
 
-logging.basicConfig(level=logging.INFO, format="%(asctime)s worker %(levelname)s %(message)s")
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s worker %(levelname)s %(message)s",
+)
 log = logging.getLogger("worker")
 
-# TODO(worker): déclarer les métriques du contrat : Counters `jobs_processed_total`
-#   et `jobs_failed_total`, Histogram `job_processing_seconds`.
+JOBS_PROCESSED = Counter(
+    "jobs_processed_total",
+    "Nombre de jobs traités avec succès",
+)
+JOBS_FAILED = Counter(
+    "jobs_failed_total",
+    "Nombre de jobs en échec",
+)
+PROCESSING_SECONDS = Histogram(
+    "job_processing_seconds",
+    "Durée de traitement des jobs en secondes",
+)
 
 
 class PermanentError(Exception):
@@ -36,14 +49,14 @@ running = True
 
 
 def stop(signum, _frame):
-    """SIGTERM (docker stop, rolling update) : on finit le message en cours puis on sort."""
+    """Arrête le Worker après le message en cours."""
     global running
     log.info("signal %s reçu, arrêt après le message en cours", signum)
     running = False
 
 
 def read_secret(name, env_var):
-    """Lit un Docker secret (/run/secrets/<name>), sinon la variable d'environnement."""
+    """Lit un Docker secret, sinon la variable d'environnement."""
     try:
         with open(os.path.join(SECRETS_DIR, name), encoding="utf-8") as f:
             return f.read().strip()
@@ -52,71 +65,214 @@ def read_secret(name, env_var):
 
 
 def aws(service, kind="client"):
-    """Crée un client (ou une ressource) boto3 pointant vers Floci."""
+    """Crée un client ou une ressource boto3 pointant vers Floci."""
     factory = boto3.client if kind == "client" else boto3.resource
     return factory(
         service,
         endpoint_url=os.environ.get("AWS_ENDPOINT_URL"),
         region_name=os.environ.get("AWS_DEFAULT_REGION", "us-east-1"),
-        aws_access_key_id=read_secret("aws_access_key_id", "AWS_ACCESS_KEY_ID"),
-        aws_secret_access_key=read_secret("aws_secret_access_key", "AWS_SECRET_ACCESS_KEY"),
-        config=Config(connect_timeout=2, read_timeout=15, retries={"max_attempts": 2}),
+        aws_access_key_id=read_secret(
+            "aws_access_key_id", "AWS_ACCESS_KEY_ID"
+        ),
+        aws_secret_access_key=read_secret(
+            "aws_secret_access_key", "AWS_SECRET_ACCESS_KEY"
+        ),
+        config=Config(
+            connect_timeout=2,
+            read_timeout=15,
+            retries={"max_attempts": 2},
+        ),
     )
 
 
 def compute_stats(data):
-    """Calcule les statistiques du contrat pour le contenu `data` (bytes)."""
-    # TODO(worker): renvoyer {"lines", "words", "bytes", "sha256"} :
-    #   lines = nombre de lignes (str.splitlines), words = nombre de mots (str.split),
-    #   bytes = taille en octets, sha256 = empreinte hexadécimale (hashlib).
-    #   Décoder en UTF-8 avec errors="replace" pour ne jamais planter sur un binaire.
-    return {}
+    """Calcule les statistiques du contrat pour le contenu data (bytes)."""
+    text = data.decode("utf-8", errors="replace")
+
+    return {
+        "lines": len(text.splitlines()),
+        "words": len(text.split()),
+        "bytes": len(data),
+        "sha256": hashlib.sha256(data).hexdigest(),
+    }
 
 
 def process(body, s3, table):
-    """Traite un message SQS. Lève PermanentError si le job ne pourra jamais réussir."""
-    # TODO(worker): décoder le JSON du message (contrat), lire l'objet S3 (bucket, key),
-    #   calculer compute_stats et écrire l'item complet status=DONE (+ filename, processed_at).
-    #   Fichier absent (NoSuchKey) => lever PermanentError. JSON invalide => laisser l'exception
-    #   remonter : le message sera retenté puis partira en DLQ (maxReceiveCount=3).
-    raise NotImplementedError("TODO(worker): process()")
+    """Traite un message SQS et enregistre le résultat dans DynamoDB."""
+    payload = json.loads(body)
+
+    job_id = payload["job_id"]
+    bucket = payload["bucket"]
+    key = payload["key"]
+    filename = payload.get("filename", os.path.basename(key))
+
+    try:
+        response = s3.get_object(Bucket=bucket, Key=key)
+        data = response["Body"].read()
+    except Exception as exc:
+        error_code = getattr(exc, "response", {}).get(
+            "Error", {}
+        ).get("Code")
+
+        if error_code in ("NoSuchKey", "404", "NotFound"):
+            raise PermanentError(
+                f"Fichier S3 introuvable : {key}"
+            ) from exc
+
+        raise
+
+    stats = compute_stats(data)
+
+    return table.update_item(
+        Key={"job_id": job_id},
+        UpdateExpression=(
+            "SET #status = :status, filename = :filename, "
+            "processed_at = :processed_at, #lines = :lines, "
+            "words = :words, #bytes = :bytes, sha256 = :sha256"
+        ),
+        ExpressionAttributeNames={
+            "#status": "status",
+            "#bytes": "bytes",
+            "#lines": "lines",
+        },
+        ExpressionAttributeValues={
+            ":status": "DONE",
+            ":filename": filename,
+            ":processed_at": datetime.now(UTC).isoformat(),
+            ":lines": stats["lines"],
+            ":words": stats["words"],
+            ":bytes": stats["bytes"],
+            ":sha256": stats["sha256"],
+        },
+    )
+
+
+def make_message_visible(sqs, queue_url, receipt):
+    """Remet immédiatement un message SQS en visibilité."""
+    try:
+        sqs.change_message_visibility(
+            QueueUrl=queue_url,
+            ReceiptHandle=receipt,
+            VisibilityTimeout=0,
+        )
+    except Exception:
+        log.exception(
+            "Impossible de rendre le message immédiatement visible"
+        )
 
 
 def handle(message, sqs, queue_url, s3, table):
-    """Traite un message et décide de son sort : supprimé, FAILED, ou retenté (→ DLQ)."""
+    """Traite un message et décide de son sort."""
     receipt = message["ReceiptHandle"]
-    # TODO(worker): appeler process() en mesurant sa durée (PROCESSING_SECONDS) puis :
-    #   - succès          => delete_message + JOBS_PROCESSED ;
-    #   - PermanentError  => item status=FAILED avec "error", delete_message, JOBS_FAILED ;
-    #   - autre exception => change_message_visibility(VisibilityTimeout=0) pour un retry
-    #                        immédiat (la redrive policy l'enverra en DLQ), JOBS_FAILED.
-    #   Le worker ne doit JAMAIS planter à cause d'un message.
+    start = time.perf_counter()
+
+    try:
+        process(message["Body"], s3, table)
+
+        sqs.delete_message(
+            QueueUrl=queue_url,
+            ReceiptHandle=receipt,
+        )
+        JOBS_PROCESSED.inc()
+
+    except PermanentError as exc:
+        try:
+            payload = json.loads(message["Body"])
+            table.update_item(
+                Key={"job_id": payload["job_id"]},
+                UpdateExpression="SET #status = :status, #error = :error",
+                ExpressionAttributeNames={
+                    "#status": "status",
+                    "#error": "error",
+                },
+                ExpressionAttributeValues={
+                    ":status": "FAILED",
+                    ":error": str(exc),
+                },
+            )
+        except Exception:
+            log.exception(
+                "Impossible d'enregistrer l'échec définitif : message à retenter"
+            )
+            make_message_visible(sqs, queue_url, receipt)
+            JOBS_FAILED.inc()
+            return
+
+        sqs.delete_message(
+            QueueUrl=queue_url,
+            ReceiptHandle=receipt,
+        )
+        JOBS_FAILED.inc()
+
+    except Exception:
+        log.exception("Erreur pendant le traitement : message à retenter")
+        make_message_visible(sqs, queue_url, receipt)
+        JOBS_FAILED.inc()
+
+    finally:
+        PROCESSING_SECONDS.observe(time.perf_counter() - start)
 
 
 def get_queue_url(sqs):
-    """Attend que la queue existe (l'init infra peut être en retard au démarrage)."""
+    """Attend que la queue existe."""
     while running:
         try:
-            return sqs.get_queue_url(QueueName=QUEUE_NAME)["QueueUrl"]
-        except Exception as exc:  # noqa: BLE001
-            log.warning("queue %s indisponible (%s), nouvel essai dans 2 s", QUEUE_NAME, exc)
+            return sqs.get_queue_url(
+                QueueName=QUEUE_NAME
+            )["QueueUrl"]
+        except Exception as exc:
+            log.warning(
+                "queue %s indisponible (%s), nouvel essai dans 2 s",
+                QUEUE_NAME,
+                exc,
+            )
             time.sleep(2)
+
     return None
 
 
 def main():
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+
     start_http_server(METRICS_PORT)
-    sqs, s3 = aws("sqs"), aws("s3")
+
+    sqs = aws("sqs")
+    s3 = aws("s3")
     table = aws("dynamodb", "resource").Table(TABLE_NAME)
+
     queue_url = get_queue_url(sqs)
-    log.info("en écoute sur %s, métriques sur :%d", queue_url, METRICS_PORT)
+
+    if not queue_url:
+        log.info("Arrêt demandé avant la connexion à la queue")
+        return
+
+    log.info(
+        "en écoute sur %s, métriques sur :%d",
+        queue_url,
+        METRICS_PORT,
+    )
+
     while running:
-        # TODO(worker): long polling SQS (receive_message, WaitTimeSeconds=10,
-        #   MaxNumberOfMessages=5) puis handle() pour chaque message reçu.
-        time.sleep(1)
-    log.info("arrêt propre")
+        try:
+            response = sqs.receive_message(
+                QueueUrl=queue_url,
+                MaxNumberOfMessages=5,
+                WaitTimeSeconds=10,
+            )
+
+            for message in response.get("Messages", []):
+                if not running:
+                    break
+
+                handle(message, sqs, queue_url, s3, table)
+
+        except Exception:
+            log.exception(
+                "Erreur pendant la récupération des messages SQS"
+            )
+            if running:
+                time.sleep(2)
 
 
 if __name__ == "__main__":
