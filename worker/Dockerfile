@@ -17,14 +17,13 @@ FROM python:3.12.16-slim-trixie
 
 WORKDIR /app
 
-COPY --from=builder /opt/venv /opt/venv
-COPY worker.py .
+COPY --from=builder --chown=10001:10001 /opt/venv /opt/venv
+COPY --chown=10001:10001 worker.py .
 
 ENV PATH="/opt/venv/bin:$PATH"
 ENV PYTHONUNBUFFERED=1
 
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin worker \
-    && chown -R worker:worker /app /opt/venv
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin worker
 
 USER 10001
 
